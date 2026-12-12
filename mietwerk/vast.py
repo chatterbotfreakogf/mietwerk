@@ -23,7 +23,7 @@ REGISTRY = "ghcr.io/chatterbotfreakogf/mietwerk"
 # 13.12. gemessen: Upload vom Mac nach Vietnam 0,45 Mbit/s, nach Frankreich 119 Mbit/s → Rechner in der Nähe
 NAH = {"DE", "AT", "CH", "NL", "BE", "LU", "FR", "DK", "PL", "CZ", "SK", "HU", "SI", "HR", "IT", "ES", "PT", "SE", "NO", "FI", "EE", "LV", "LT", "IE", "GB", "RO", "BG", "GR", "RS", "MK", "AL", "BA", "ME", "IS"}
 HOECHSTPREIS = float(os.environ.get("MIETWERK_HOECHSTPREIS", "0.45"))  # $/h je Rechner
-KERNE_JE_PLATZ = 6  # eine Szene mit 2 Browsern
+KERNE_JE_PLATZ = 4  # eine Szene mit 1 Browser (13.12.: mit 2 Browsern hingen große Szenen, Reels q016)
 STARTFRIST_S = 600
 
 

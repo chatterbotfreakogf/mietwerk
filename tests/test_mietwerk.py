@@ -12,11 +12,11 @@ def test_abbild_marke_wie_github():
 
 
 def test_plaetze_nach_kernen_und_grafikspeicher():
-    assert plaetze(32, 12000) == 5 and plaetze(64, 8000) == 7 and plaetze(4, 8000) == 1
+    assert plaetze(32, 12000) == 8 and plaetze(64, 8000) == 7 and plaetze(4, 8000) == 1
 
 
 def test_platz_gilt_prozessweit_und_wird_frei():
-    r = Rechner(1, "Test", 0.1, 12, 24000)  # 2 Plätze
+    r = Rechner(1, "Test", 0.1, 8, 24000)  # 2 Plätze
     a, b = pool._platz_nehmen(r), pool._platz_nehmen(r)
     assert a and b and pool._platz_nehmen(r) is None and pool.belegt(1, 2)
     a.freigeben()
@@ -40,7 +40,7 @@ def test_tests_mieten_nie():
 
 
 def test_voller_rechner_zaehlt_nicht():
-    r = Rechner(2, "Test", 0.1, 6, 24000)  # 1 Platz
+    r = Rechner(2, "Test", 0.1, 4, 24000)  # 1 Platz
     p = pool._platz_nehmen(r)
     assert pool.voll(2, 1)
     p.freigeben()
