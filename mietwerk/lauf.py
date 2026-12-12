@@ -156,9 +156,7 @@ def ausfuehren(projekt: str, skript: Path, hoch: dict[str, Path], runter: list[s
         ziel.mkdir(parents=True, exist_ok=True)
         aus = {}
         for pfad in runter:
-            lokal = ziel / Path(pfad).name
-            lokal.write_bytes(r.holen(pfad, zeitlimit_s))
-            aus[pfad] = lokal
+            aus[pfad] = r.holen_datei(pfad, ziel / Path(pfad).name, zeitlimit_s)
         return aus
     finally:
         platz.freigeben()

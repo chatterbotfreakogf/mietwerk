@@ -224,3 +224,18 @@ class Rechner:
         if r.returncode != 0:
             raise MietFehler(f"Holen von {pfad} gescheitert: {r.stderr.decode(errors='replace')[-300:]}")
         return r.stdout
+
+    def holen_datei(self, pfad: str, ziel: Path, zeit: int = 3600) -> Path:
+        """Große Dateien (fertiges Video) direkt in eine Datei streamen, nicht in den Speicher."""
+        teil = ziel.with_suffix(ziel.suffix + ".teil")
+        with open(teil, "wb") as f:
+            try:
+                r = subprocess.run([*self._cmd(), f"cat {shlex.quote(pfad)}"], check=False, stdout=f, stderr=subprocess.PIPE, timeout=zeit)
+            except subprocess.TimeoutExpired:
+                raise MietFehler(f"Holen von {pfad} nach {zeit} s ohne Ende") from None
+        if r.returncode != 0:
+            teil.unlink(missing_ok=True)
+            raise MietFehler(f"Holen von {pfad} gescheitert: {r.stderr.decode(errors='replace')[-300:]}")
+        teil.replace(ziel)
+        return ziel
+
