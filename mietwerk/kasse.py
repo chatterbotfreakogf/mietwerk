@@ -48,3 +48,32 @@ def pruefen(schaetzung_usd: float) -> float:
     if schaetzung_usd * SICHERHEIT > g:
         raise GuthabenFehler(f"Guthaben {g:.2f} $ reicht nicht für {schaetzung_usd:.2f} $ × {SICHERHEIT} (bitte aufladen)")
     return g
+
+
+def abrechnung(tage: int = 7) -> dict[str, float]:
+    """Die echte Abrechnung von Vast (Rechenzeit, Platte, Download, Upload) je Projekt, nach dem Etikett der Rechner
+    (`mietwerk-yt`/`yt-render` → yt, `mietwerk-reel`/`reel-render` → reel). Das Kostenbuch rechnet nur Mietzeit × Stundenpreis und lag
+    13.12. rund 20–30 % darunter (Reels-Sitzung); maßgeblich ist diese Abrechnung. Ein gemeinsam genutzter Rechner zählt beim Mieter."""
+    from urllib.parse import quote_plus
+
+    import requests
+
+    from .vast import schluessel
+
+    jetzt = int(time.time())
+    q = {"select_filters": {"day": {"gte": jetzt - tage * 86400, "lte": jetzt}}, "latest_first": True, "limit": 100, "format": "table"}
+    summen: dict[str, float] = {}
+    nach = None
+    for _ in range(50):
+        args = {**q, **({"after_token": nach} if nach else {})}
+        url = "https://console.vast.ai/api/v0/charges/?" + "&".join(f"{k}={quote_plus(v if isinstance(v, str) else json.dumps(v))}" for k, v in args.items())
+        j = requests.get(url, headers={"Authorization": f"Bearer {schluessel()}"}, timeout=60).json()
+        for e in j.get("results") or []:
+            etikett = str((e.get("metadata") or {}).get("label") or "")
+            projekt = "yt" if "yt" in etikett else "reel" if "reel" in etikett else etikett or "ohne Etikett"
+            summen[projekt] = round(summen.get(projekt, 0.0) + float(e.get("amount") or 0), 4)
+        nach = j.get("next_token")
+        if not nach:
+            break
+    return summen
+
