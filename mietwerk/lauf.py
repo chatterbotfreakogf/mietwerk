@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import os
 import pickle
 import threading
 import time
@@ -23,7 +24,7 @@ from .vast import MietFehler, Rechner
 ARBEITER = Path(__file__).with_name("arbeiter.py")
 # PRODUCER_PLAYER_READY_TIMEOUT_MS: HyperFrames wartet sonst nur 45 s auf den Aufbau der Szene; große Szenen (viele Puppen, große
 # Räume) brauchen länger (YouTube q202 ZS245, Reels q016 13.12.: „buildReady … weg“ nach 45 s). Gilt so für beide Projekte.
-SZENEN_JE_RECHNER = 40
+SZENEN_JE_RECHNER = int(os.environ.get("MIETWERK_SZENEN_JE_RECHNER", "40"))  # kleiner = mehr Rechner zugleich (schwere Szenen)
 SCHAETZ_S_JE_SZENE = 150  # gemessen 13.12. (q202, moderne Karte ≈ 155 s auf Modal-L4); nach Läufen nachführen
 
 
