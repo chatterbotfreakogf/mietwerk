@@ -106,7 +106,7 @@ def stapel_viele(projekt: str, modul: Path, daten: dict[str, Path], stapel: list
                 platz.freigeben()
             sek = time.time() - t
             usd = sek / 3600 * r.preis / r.plaetze  # je Platz der Anteil des Rechners
-            kasse.buchen(projekt, f"paket {stapel[n][0]}", usd, sek, r.name)
+            kasse.buchen(projekt, f"paket {stapel[n][0]}", usd, sek, r.name, r.id)
             if buchen:
                 buchen(f"vast {stapel[n][0]}", usd, sek, r.name)
             with sperre:
@@ -163,6 +163,6 @@ def ausfuehren(projekt: str, skript: Path, hoch: dict[str, Path], runter: list[s
         platz.freigeben()
         sek = time.time() - t
         usd = sek / 3600 * r.preis / r.plaetze
-        kasse.buchen(projekt, f"cpu {skript.stem}", usd, sek, r.name)
+        kasse.buchen(projekt, f"cpu {skript.stem}", usd, sek, r.name, r.id)
         if buchen:
             buchen(f"vast {skript.stem}", usd, sek, r.name)

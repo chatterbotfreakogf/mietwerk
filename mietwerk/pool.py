@@ -171,11 +171,11 @@ def rechner_besorgen(anzahl: int, projekt: str, melden=print) -> list[Rechner]:
                 melden(f"  Rechner {r.id} ({r.name}) verworfen: {str(e)[:200]}")
                 with contextlib.suppress(MietFehler):
                     r.abgeben()
-                kasse.buchen(projekt, "einrichten (verworfen)", (time.time() - t0) / 3600 * r.preis, time.time() - t0, r.name)
+                kasse.buchen(projekt, "einrichten (verworfen)", (time.time() - t0) / 3600 * r.preis, time.time() - t0, r.name, r.id)
                 with _gesperrt() as z:
                     z["rechner"].pop(str(r.id), None)
                 continue
-            kasse.buchen(projekt, "einrichten", (time.time() - t0) / 3600 * r.preis, time.time() - t0, r.name)
+            kasse.buchen(projekt, "einrichten", (time.time() - t0) / 3600 * r.preis, time.time() - t0, r.name, r.id)
             with _gesperrt() as z:
                 z["rechner"][str(r.id)].update({**r.daten(), "status": "laeuft", "t_letzt": time.time()})
             fertig.append(r)

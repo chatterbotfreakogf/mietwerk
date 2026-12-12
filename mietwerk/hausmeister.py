@@ -37,7 +37,7 @@ def runde() -> int:
         if d.get("status") == "laeuft" and jetzt - d.get("t_letzt", jetzt) > pool.LEERLAUF_S:
             with contextlib.suppress(MietFehler):
                 r.stoppen()
-                kasse.buchen("pool", "warm halten", pool.LEERLAUF_S / 3600 * r.preis, pool.LEERLAUF_S, r.name)
+                kasse.buchen("pool", "warm halten", pool.LEERLAUF_S / 3600 * r.preis, pool.LEERLAUF_S, r.name, r.id)
                 with pool._gesperrt() as z:
                     if schluessel in z["rechner"]:
                         z["rechner"][schluessel].update({"status": "gestoppt", "t_stopp": jetzt})
@@ -45,7 +45,7 @@ def runde() -> int:
         elif d.get("status") == "gestoppt" and jetzt - d.get("t_stopp", jetzt) > pool.GESTOPPT_S:
             with contextlib.suppress(MietFehler):
                 r.abgeben()
-                kasse.buchen("pool", "Platte gestoppt", pool.GESTOPPT_S / 3600 * r.storage_h, pool.GESTOPPT_S, r.name)
+                kasse.buchen("pool", "Platte gestoppt", pool.GESTOPPT_S / 3600 * r.storage_h, pool.GESTOPPT_S, r.name, r.id)
                 with pool._gesperrt() as z:
                     z["rechner"].pop(schluessel, None)
                 print(f"{time.strftime('%H:%M')} Rechner {r.id} ({r.name}) abgegeben (lange gestoppt)", flush=True)

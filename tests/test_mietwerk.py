@@ -45,3 +45,11 @@ def test_voller_rechner_zaehlt_nicht():
     assert pool.voll(2, 1)
     p.freigeben()
     assert not pool.voll(2, 1)
+
+
+def test_gemeinsamer_rechner_wird_nach_nutzung_geteilt():
+    kasse.buchen("yt", "paket a", 0.01, 300, "X", 77)
+    kasse.buchen("reel", "paket b", 0.01, 100, "X", 77)
+    a = kasse._anteile("77", "reel")
+    assert round(a["yt"], 2) == 0.75 and round(a["reel"], 2) == 0.25
+    assert kasse._anteile("99", "reel") == {"reel": 1.0}
