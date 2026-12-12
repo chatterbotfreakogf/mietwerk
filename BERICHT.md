@@ -62,5 +62,60 @@ Clips zum Ansehen: `Youtube/runs/2026-12-10_stockholm_…/konsole/sichtung/mw_ka
 - Die Änderungen liegen in der Kopie `Youtube-uebernahmen`; die Übernahme in den Hauptordner ist ein eigener Schritt.
 - Die Modal-Rechnung (10,56 $) ist unabhängig davon offen.
 
-## R. Reels-Sitzung
-(folgt)
+## R. Reels-Sitzung (geschrieben von der Reels-Sitzung, 13.12.2026; Mietwerk vom Nutzer bestätigt: „Mietwerk ist freigegeben, mach mit.“)
+
+### R1. Was war kaputt
+- **Modal pausiert** (12.12., Konto `frch4rv-dotcom`, „Workspace is paused“): Der Kisten-Reel-Lauf stand mitten in der Probe der Bilder.
+- **Erster eigener Vast-Anschluss** (`vastwerk.py`, 12.12., Kopie aus dem frühen YouTube-Stand), gemessen:
+  - 2 von 5 Mieten kamen nicht hoch; Grund bei einer: „docker_build() error writing dockerfile“ (RTX 3070, Vietnam).
+  - Die Puppen wurden erst nach Miete und Einrichten geprüft. Der erste Lauf scheiterte daran, die Miete war trotzdem bezahlt.
+  - Jeder Aufruf mietete neu (Bühne und Tafel = zwei Rechner, je 1–2 Min. Einrichten).
+  - Alte Karte Tesla P4 gewählt (billigster Preis je Kern): rund viermal so langsam wie eine moderne Karte.
+- **Clip q016** (großer Wohnraum, Kalender): Mit 2 Browsern scheiterte er dreimal:
+  - zweimal „buildReady … weg“ nach der 45-s-Grundfrist von HyperFrames,
+  - einmal mit der 3-Minuten-Frist: worker 1 blieb in „session_init“ hängen, worker 0 stand nach Bild 5 still, Zeitlimit 900 s.
+- **Ein Aufräumfehler von mir** (12.12.): Ich habe die lokale Puppen-Kopie gelöscht, die Vast braucht. Sie ist zurückgeholt; heute liegen 241 Dateien da, mit Modal verglichen.
+
+### R2. Was jetzt anders ist
+- Das Reels-Projekt rendert ohne Schalter über das Mietwerk:
+  - `drehwerk.mietwerk_stapel`: Pakete mit Puppen und Schriften nach `/mw/reel/…`, gebucht in die Kasse des Laufs.
+  - `_hf_lauf` liest `HF_PUPPEN` und `HF_FONTS`.
+  - Ein Clip läuft mit 2 Browsern; schwere Szenen mit `REEL_BROWSER=1`.
+  - `RENDER_WEG=modal` holt Modal zurück.
+- Der Schnitt (Stufe 6) läuft über `lauf.ausfuehren`: `schnittwerk.ausfuehren` ist von Modal getrennt, der Arbeiter liegt in `dreh/schnitt_arbeiter.py`.
+- Anforderungen der Reels-Sitzung, die im Mietwerk umgesetzt sind:
+  - Puppen vor der Miete prüfen
+  - Grund verworfener Rechner ausgeben
+  - Selbsttest mit Zeit
+  - Tafeln auf demselben Rechner
+  - Schnitt als CPU-Arbeit
+  - Guthabenprüfung: Schätzung × 1,5
+  - Buchung auch in die Projektkasse
+  - ein voller Rechner zählt nicht als bereit (`ad5da13`)
+
+### R3. Beweise (gemessen am Kisten-Reel `2026-12-12_als-paket-nach-australien-1964`)
+| Was | Ergebnis |
+|---|---|
+| Probe q010 (Bühne, 2 Figuren) über das Mietwerk, neuer Rechner | 4 Standbilder, 0 Fehler, 139 s samt Miete (bereit nach 79 s, 22 MB in 3 s hoch) |
+| Probe q012 (Tafel, ohne Grafikkarte) über das Mietwerk, warmer Rechner | 3 Standbilder, 0 Fehler, **13 s** |
+| Bildvergleich | Standbilder gleich wie die früheren Proben (Szene, Einblendungen, Karte) |
+| Clip q016 über das Mietwerk mit 1 Browser | **fertig in 179 s** (mit 2 Browsern dreimal gescheitert, siehe R1) |
+| 17 Clips (eigener Anschluss, RTX 3060, 5 zugleich) | 2,2 Cent; Tafel-Clip 0,6 Cent |
+| Stufe 5 des Kisten-Reels | 18 von 18 Clips, 0 Lücken; Kasse der Stufe 0,092 $ samt aller Fehlversuche |
+| Kostenbuch des Mietwerks, Projekt `reel` | 0,006 $ |
+| Tests Reels | 397 grün, darunter `tests/test_render_weg.py` (Standardweg Mietwerk, Puppen vor der Miete, leerer Stapel mietet nichts) |
+
+### R4. Was entschlackt wurde
+- Gelöscht: der eigene Vast-Anschluss `pipeline/vastwerk.py` und `pipeline/dreh/vast/` (Arbeiter, Einrichten). Damit gibt es nur einen Weg zu Vast.
+- Ebenfalls weg: die direkte Abhängigkeit `requests` und der Proben-Kniff „ein Stapel je Lauf“ (`STAPEL=999`). Den braucht der warme Rechner nicht mehr.
+- Auf dem Mac (12.12.):
+  - drei Gimli-Sicherungen, die Testbilder der Werkbank von Gimli und Ballon, Zwischenspeicher. Ergebnis: 67 → 80 GB frei.
+  - Die fertigen Videos sind vorher Byte für Byte verglichen.
+- Doku auf dem Stand: `CLAUDE.md`, `STAND.md`, `HERKUNFT.md`, `docs/UEBERGABE.md`. Commit `22f34d0` im Reels-Git, dazu der Nachtrag mit diesem Bericht.
+
+### R5. Was offen bleibt (ehrlich)
+- **Der Schnitt über das Mietwerk** ist gebaut und getestet, ist aber noch nicht echt gelaufen. Erster echter Lauf: nach der Clip-Abnahme des Nutzers.
+- **Browser je Szene:** Ob 1 Browser für alle Szenen richtig ist oder nur für schwere, entscheidet ein Vergleich (Tempo gegen Zuverlässigkeit). Bis dahin gilt 2, und schwere Szenen bekommen von Hand 1.
+- **Die Rohfiguren** (`reel-teile`, 956 Dateien) liegen vollständig nur auf dem Mac und im alten Modal-Konto. Im neuen Konto sind es 384. Nötig sind sie erst für neue Puppen-Fassungen.
+- **Das Kisten-Reel:** Clip-Abnahme durch den Nutzer, Schnitt, Paket, Bewertung.
+
