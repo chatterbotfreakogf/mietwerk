@@ -21,6 +21,8 @@ from . import kasse, pool
 from .vast import MietFehler, Rechner
 
 ARBEITER = Path(__file__).with_name("arbeiter.py")
+# PRODUCER_PLAYER_READY_TIMEOUT_MS: HyperFrames wartet sonst nur 45 s auf den Aufbau der Szene; große Szenen (viele Puppen, große
+# Räume) brauchen länger (YouTube q202 ZS245, Reels q016 13.12.: „buildReady … weg“ nach 45 s). Gilt so für beide Projekte.
 SZENEN_JE_RECHNER = 40
 SCHAETZ_S_JE_SZENE = 150  # gemessen 13.12. (q202, moderne Karte ≈ 155 s auf Modal-L4); nach Läufen nachführen
 
@@ -70,7 +72,7 @@ def stapel_viele(projekt: str, modul: Path, daten: dict[str, Path], stapel: list
     gemeldet: set[int] = set()
     fertige: list[int] = []
     ende = threading.Event()
-    env_fest = " ".join(f"{k}={v}" for k, v in {"HYPERFRAMES_RENDER_LOCK": "off", **(umgebung or {})}.items())
+    env_fest = " ".join(f"{k}={v}" for k, v in {"HYPERFRAMES_RENDER_LOCK": "off", "PRODUCER_PLAYER_READY_TIMEOUT_MS": "180000", **(umgebung or {})}.items())
 
     def arbeit() -> None:
         while True:
@@ -135,3 +137,33 @@ def stapel_viele(projekt: str, modul: Path, daten: dict[str, Path], stapel: list
     print(f"Mietwerk ({projekt}) fertig nach {time.time() - t0:.0f} s; Rechner bleiben {pool.LEERLAUF_S // 60} Min. warm", flush=True)
     if offen_stapel := [n for n in range(len(stapel)) if n not in gemeldet]:
         raise MietFehler(f"{len(offen_stapel)} Stapel ohne Ergebnis")
+
+
+def ausfuehren(projekt: str, skript: Path, hoch: dict[str, Path], runter: list[str], befehl: str, ziel: Path,
+               buchen: Callable[[str, float, float, str], None] | None = None, zeitlimit_s: int = 3600,
+               schaetzung_usd: float = 0.03) -> dict[str, Path]:  # fmt: skip
+    """CPU-Arbeit (z. B. der Schnitt) auf einem freien Platz des Pools: Dateien hoch ({Zielpfad: lokale Datei}, nur was fehlt),
+    `befehl` ausführen (Pfade unter `/mw/<projekt>/…`), Dateien `runter` nach `ziel/` holen. Liefert {Pfad auf dem Rechner: lokal}."""
+    kasse.pruefen(schaetzung_usd)
+    rechner = pool.rechner_besorgen(1, projekt, melden=lambda s: print(s, flush=True))
+    platz = pool.platz_warten(rechner, halt=lambda: False)
+    r, t = platz.rechner, time.time()
+    try:
+        r.abgleichen({f"/mw/{projekt}/{skript.name}": skript, **hoch})
+        res = r.ssh(befehl, zeitlimit_s)
+        if res.returncode != 0:
+            raise MietFehler(f"{projekt}: Befehl gescheitert: {(res.stdout + res.stderr).decode(errors='replace')[-800:]}")
+        ziel.mkdir(parents=True, exist_ok=True)
+        aus = {}
+        for pfad in runter:
+            lokal = ziel / Path(pfad).name
+            lokal.write_bytes(r.holen(pfad, zeitlimit_s))
+            aus[pfad] = lokal
+        return aus
+    finally:
+        platz.freigeben()
+        sek = time.time() - t
+        usd = sek / 3600 * r.preis / r.plaetze
+        kasse.buchen(projekt, f"cpu {skript.stem}", usd, sek, r.name)
+        if buchen:
+            buchen(f"vast {skript.stem}", usd, sek, r.name)
