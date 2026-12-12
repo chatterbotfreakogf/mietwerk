@@ -1,0 +1,17 @@
+[project]
+name = "mietwerk"
+version = "0.1.0"
+description = "Gemeinsames Rechner-Werkzeug (Vast.ai) für YouTube und Reels"
+requires-python = ">=3.12"
+dependencies = ["requests>=2.32"]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 150
+target-version = "py312"
