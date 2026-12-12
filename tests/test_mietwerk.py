@@ -37,3 +37,11 @@ def test_tests_mieten_nie():
 
     with pytest.raises(MietFehler):
         pool.rechner_besorgen(1, "test")
+
+
+def test_voller_rechner_zaehlt_nicht():
+    r = Rechner(2, "Test", 0.1, 6, 24000)  # 1 Platz
+    p = pool._platz_nehmen(r)
+    assert pool.voll(2, 1)
+    p.freigeben()
+    assert not pool.voll(2, 1)

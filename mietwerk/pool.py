@@ -73,6 +73,20 @@ def _platz_nehmen(r: Rechner) -> Platz | None:
     return None
 
 
+def voll(rechner_id: int, plaetze: int) -> bool:
+    """Alle Plätze belegt? (Reels-Sitzung 13.12.: ein voller warmer Rechner galt als „fertig“, das andere Projekt wartete unbegrenzt.)"""
+    (ORDNER / "plaetze").mkdir(parents=True, exist_ok=True)
+    for nr in range(plaetze):
+        with open(ORDNER / "plaetze" / f"{rechner_id}_{nr}.lock", "w") as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(f, fcntl.LOCK_UN)
+                return False
+            except BlockingIOError:
+                continue
+    return True
+
+
 def belegt(rechner_id: int, plaetze: int) -> bool:
     (ORDNER / "plaetze").mkdir(parents=True, exist_ok=True)
     for nr in range(plaetze):
@@ -110,6 +124,8 @@ def rechner_besorgen(anzahl: int, projekt: str, melden=print) -> list[Rechner]:
         if len(fertig) >= anzahl:
             break
         r = Rechner.aus_daten(d)
+        if d.get("status") == "laeuft" and voll(r.id, r.plaetze):
+            continue  # ganz belegt (anderer Lauf): zählt nicht, es wird dazugemietet (bis HOECHSTENS)
         try:
             if d.get("status") == "gestoppt":
                 melden(f"  Rechner {r.id} ({r.name}) wird geweckt …")
