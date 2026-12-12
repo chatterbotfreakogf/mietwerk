@@ -1,0 +1,12 @@
+{
+  "name": "mietwerk-hf",
+  "private": true,
+  "description": "Mietwerk: HyperFrames-CLI, three.js, CSG; Versionen fest (gleich in YouTube und Reels)",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "hyperframes": "0.10.17",
+    "three": "0.187.0",
+    "three-bvh-csg": "0.0.19",
+    "three-mesh-bvh": "0.10.0"
+  }
+}
