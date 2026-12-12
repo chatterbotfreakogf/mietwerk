@@ -2,7 +2,8 @@
 
 Zustand in `~/.mietwerk/pool.json` (Sperre `pool.lock`). Wer rendert, nimmt freie Plätze (je Platz eine Sperrdatei, `flock`):
 die Plätze gehören keinem Projekt, beide rendern auf demselben Rechner. Der Hausmeister (`python -m mietwerk.hausmeister`, startet
-von selbst) stoppt einen Rechner nach `LEERLAUF_S` ohne Arbeit (nur die Platte kostet weiter) und gibt ihn nach `GESTOPPT_S` ab.
+von selbst) gibt einen Rechner nach `LEERLAUF_S` ohne Arbeit ganz ab (Nutzer 13.12., ZS266: „es soll machen und dann sofort beenden
+oder nur 5 min halten“; vorher 30 Min. warm, dann gestoppt und erst nach 24 h abgegeben). Ein neuer Rechner ist in rund 90 s bereit.
 Wird ein gestoppter Rechner gebraucht und startet er nicht binnen `WECKFRIST_S` (bei Vast kann er inzwischen vergeben sein),
 wird er abgegeben und neu gemietet (Reels-Sitzung, 13.12.)."""
 
@@ -23,8 +24,8 @@ from .vast import MietFehler, Rechner, angebote, ssh_schluessel
 
 ORDNER = Path(os.environ.get("MIETWERK_ORDNER", Path.home() / ".mietwerk"))
 MARKE = "mietwerk"  # Etikett auf Vast: nur solche Rechner gibt die Notbremse ab (alte: yt-render, reel-render)
-LEERLAUF_S = int(os.environ.get("MIETWERK_LEERLAUF_S", "1800"))
-GESTOPPT_S = 24 * 3600
+LEERLAUF_S = int(os.environ.get("MIETWERK_LEERLAUF_S", "300"))  # ZS266: 5 Min. statt 30
+GESTOPPT_S = 0  # ZS266: gestoppte Rechner (aus älteren Ständen) sofort abgeben, die Platte kostet sonst weiter
 WECKFRIST_S = 60
 HOECHSTENS = int(os.environ.get("MIETWERK_RECHNER_MAX", "4"))
 

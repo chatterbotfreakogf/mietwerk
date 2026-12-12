@@ -1,7 +1,7 @@
 """Hausmeister: hält den Pool sparsam (läuft im Hintergrund auf dem Mac, startet von selbst, endet, wenn kein Rechner mehr da ist).
 
-Jede Minute: Rechner mit belegtem Platz gelten als in Arbeit. Ein laufender Rechner ohne Arbeit seit `LEERLAUF_S` wird gestoppt
-(Bereitschaft bis dahin wird als „warm halten“ gebucht), ein gestoppter nach `GESTOPPT_S` abgegeben (Plattenkosten werden gebucht).
+Jede Minute: Rechner mit belegtem Platz gelten als in Arbeit. Ein laufender Rechner ohne Arbeit seit `LEERLAUF_S` (5 Min.) wird
+ganz abgegeben (Bereitschaft bis dahin wird als „warm halten“ gebucht; ZS266), ein gestoppter aus älteren Ständen nach `GESTOPPT_S`.
 Rechner, die Vast nicht mehr kennt, verschwinden aus dem Pool."""
 
 from __future__ import annotations
@@ -36,12 +36,13 @@ def runde() -> int:
             continue
         if d.get("status") == "laeuft" and jetzt - d.get("t_letzt", jetzt) > pool.LEERLAUF_S:
             with contextlib.suppress(MietFehler):
-                r.stoppen()
+                with pool._gesperrt() as z:  # erst aus dem Pool, damit kein Lauf ihn in dieser Sekunde noch nimmt
+                    if pool.belegt(r.id, r.plaetze):
+                        continue
+                    z["rechner"].pop(schluessel, None)
+                r.abgeben()
                 kasse.buchen("pool", "warm halten", pool.LEERLAUF_S / 3600 * r.preis, pool.LEERLAUF_S, r.name, r.id)
-                with pool._gesperrt() as z:
-                    if schluessel in z["rechner"]:
-                        z["rechner"][schluessel].update({"status": "gestoppt", "t_stopp": jetzt})
-                print(f"{time.strftime('%H:%M')} Rechner {r.id} ({r.name}) gestoppt (Leerlauf)", flush=True)
+                print(f"{time.strftime('%H:%M')} Rechner {r.id} ({r.name}) abgegeben (Leerlauf)", flush=True)
         elif d.get("status") == "gestoppt" and jetzt - d.get("t_stopp", jetzt) > pool.GESTOPPT_S:
             with contextlib.suppress(MietFehler):
                 r.abgeben()
