@@ -45,6 +45,20 @@ bestätigt hat.
 
 Clips zum Ansehen: `Youtube/runs/2026-12-10_stockholm_…/konsole/sichtung/mw_kalt/seq/q001|q202/clip.mp4`, `mw_warm/seq/q010/clip.mp4`.
 
+### 3b. Stockholm Stufe 5 über das Mietwerk (13.12., Lauf ZS263c)
+| Messung | Ergebnis |
+|---|---|
+| Clips | **273 von 278** (vorher 234); alle 22 Tafeln, 17 schwere 3D-Szenen neu |
+| Schwere Szenen | mit 1 Browser, 8 Kernen je Szene und langen Fristen: 17 von 22 durch (z. B. q017 in 241 s) |
+| Lücken | q084 q086 q098 q152 q198: Hänger vor dem ersten Bild, auf jedem Rechner (Details `Youtube/docs/LAUF-STOCKHOLM-STUFE5-MIETWERK.md`) |
+| Kosten des Laufs | höchstens 0,289 $ (Grenze des Nutzers 0,50 $, mit Wächter) |
+| Arbeitsende | alle 4 Rechner abgegeben, **0 Rechner** auf dem Konto (16:19), mit der Reels-Sitzung abgesprochen |
+| Abrechnung Vast (7 Tage) | yt 0,494 $, reel 0,382 $; Guthaben 10,14 $ |
+
+Gelernt im Lauf und eingebaut: Jede Szene wird sofort abgelegt (ein Abbruch verlor sonst 16er-Blöcke). 1 Browser je Szene.
+Modus für schwere Szenen. Ein voller Rechner zählt nicht als frei. Kosten werden nach Nutzung geteilt. Die echte Abrechnung kommt
+aus der Vast-Schnittstelle.
+
 ## 4. Was entschlackt wurde (YouTube)
 - Eigener Vast-Code entfernt (`vastwerk.py` ist jetzt ein kurzer Anschluss ans Mietwerk; `dreh/vast/einrichten.sh` und
   `dreh/vast/arbeiter.py` gelöscht, stehen im Startpaket bzw. im Mietwerk).
@@ -57,8 +71,8 @@ Clips zum Ansehen: `Youtube/runs/2026-12-10_stockholm_…/konsole/sichtung/mw_ka
 - **Schnitt über das Mietwerk: gebaut, aber noch nicht an einem echten Video geprüft.** Erster Beweis ist der Stockholm-Schnitt.
 - **Puppen-Export (Blender) und Gegenhören (Stufe 3, eingefroren)** laufen noch über Modal. Fehlt eine Puppe lokal, meldet die
   Pipeline das (kein stiller Ersatz). Der Umbau braucht sein Wort: Stufe 3 ist eingefroren.
-- **7 schwere Stockholm-Szenen** (q084 q086 q098 q150 q152 q156 q198): Der Browser startet nicht, auf Modal wie auf Vast.
-  Das ist ein Szenenproblem, kein Rechnerproblem; Ursache noch nicht gefunden.
+- **5 schwere Stockholm-Szenen** (q084 q086 q098 q152 q198): Hänger vor dem ersten Bild, auf jedem Rechner und mit jeder Frist.
+  Ein Szenenproblem; die Ursache ist noch nicht gefunden (Vorschlag im Laufbericht).
 - Die Änderungen liegen in der Kopie `Youtube-uebernahmen`; die Übernahme in den Hauptordner ist ein eigener Schritt.
 - Die Modal-Rechnung (10,56 $) ist unabhängig davon offen.
 
