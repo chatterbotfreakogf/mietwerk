@@ -100,6 +100,8 @@ def _hausmeister_starten() -> None:
 def rechner_besorgen(anzahl: int, projekt: str, melden=print) -> list[Rechner]:
     """Bis zu `anzahl` laufende Rechner: erst warme aus dem Pool, dann gestoppte wecken, dann neu mieten. Neue Rechner zahlt das
     Projekt, das sie mietet (Einrichten), die Arbeit zahlt jedes Projekt für seine Plätze (`kasse`)."""
+    if os.environ.get("PYTEST_CURRENT_TEST") and os.environ.get("MIETWERK_IN_TESTS") != "1":
+        raise MietFehler("Tests mieten nie Rechner (13.12.: alte Tests hatten Aufträge an den warmen Rechner geschickt)")
     anzahl = max(1, min(anzahl, HOECHSTENS))
     fertig: list[Rechner] = []
     with _gesperrt() as z:

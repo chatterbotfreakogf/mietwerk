@@ -28,3 +28,12 @@ def test_kostenbuch_je_projekt():
     kasse.buchen("yt", "x", 0.01, 10)
     kasse.buchen("reel", "y", 0.02, 10)
     assert kasse.summe("yt") == 0.01 and kasse.summe() == 0.03
+
+
+def test_tests_mieten_nie():
+    import pytest
+
+    from mietwerk.vast import MietFehler
+
+    with pytest.raises(MietFehler):
+        pool.rechner_besorgen(1, "test")
