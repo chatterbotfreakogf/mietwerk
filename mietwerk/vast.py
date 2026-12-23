@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import tarfile
 import time
+import uuid
 from pathlib import Path
 
 import requests
@@ -23,8 +24,30 @@ REGISTRY = "ghcr.io/chatterbotfreakogf/mietwerk"
 # 13.12. gemessen: Upload vom Mac nach Vietnam 0,45 Mbit/s, nach Frankreich 119 Mbit/s → Rechner in der Nähe
 NAH = {"DE", "AT", "CH", "NL", "BE", "LU", "FR", "DK", "PL", "CZ", "SK", "HU", "SI", "HR", "IT", "ES", "PT", "SE", "NO", "FI", "EE", "LV", "LT", "IE", "GB", "RO", "BG", "GR", "RS", "MK", "AL", "BA", "ME", "IS"}
 HOECHSTPREIS = float(os.environ.get("MIETWERK_HOECHSTPREIS", "0.45"))  # $/h je Rechner
+# Bandbreite (13.12.2026, Nutzer der Reels-Sitzung: „keine Download- und Upload-Kosten“; mit YouTube abgestimmt): höchstens
+# BANDBREITE_MAX $/GB; gibt es so kein Angebot, gilt mit Hinweis im Log der Notweg bis BANDBREITE_NOT (vorher: 0,02 für alle).
+BANDBREITE_MAX = float(os.environ.get("MIETWERK_BANDBREITE_MAX", "0.005"))
+BANDBREITE_NOT = 0.02
+GB_JE_MIETE = 5.0  # erwarteter Download je neuem Rechner (Startpaket, Puppen; gemessen 13.12.: 4,6 GB) für den Vergleich der Angebote
+# 21.12.2026 (YouTube ZS709/ZS710, Messung `Youtube/docs/KOSTEN-VAST.md`): ⅔ der Vast-Rechnung war Leerlauf, Mietzeit 91 %.
+# Unterbrechbare Rechner (Gebot) kosten 35–58 % weniger; wird ein Rechner überboten, pausiert er, die Arbeit läuft über
+# `lauf._erreichbar` auf einem anderen weiter. Gebot = Mindestgebot × GEBOT_AUFSCHLAG (etwas darüber, damit nicht jeder überbietet).
+UNTERBRECHBAR = os.environ.get("MIETWERK_UNTERBRECHBAR", "1") == "1"
+GEBOT_AUFSCHLAG = float(os.environ.get("MIETWERK_GEBOT_AUFSCHLAG", "1.25"))
+# Gemessene Bilder/s je Clip (Median, YouTube-Läufe 15.–17.12., 3D-Szenen im Browser). Gewählt wird nach Preis je Leistung;
+# unbekannte Karten zählen nach Kernen (Kerne / 4 ≈ Bilder/s, vorsichtig). Nach neuen Läufen nachführen.
+LEISTUNG = {"RTX 4080S": 9.5, "RTX 5060 Ti": 7.7, "RTX 3070": 7.3, "RTX 5070": 4.8, "RTX 3090": 4.7, "RTX 4060 Ti": 4.6,
+            "RTX 3080": 3.9, "RTX A4000": 3.7, "RTX 4070": 2.9}  # fmt: skip
+
+
+def leistung(o: dict) -> float:
+    return LEISTUNG.get(str(o.get("gpu_name") or ""), max(float(o.get("cpu_cores_effective") or 0) / 4, 1.0))
+
+
 KERNE_JE_PLATZ = int(os.environ.get("MIETWERK_KERNE_JE_PLATZ", "4"))  # eine Szene mit 1 Browser (13.12.: mit 2 Browsern hingen große Szenen, Reels q016); schwere Szenen: mehr
 STARTFRIST_S = 600
+PAKET_B = 64_000_000  # Hochladen in Paketen dieser Größe: reißt die Leitung, geht nur das laufende Paket verloren (23.12.: 1,9 GB von vorn)
+ABRISS_PAUSEN_S = (3, 10, 25)  # so lange warten, bevor nach einem Abriss der Verbindung neu verbunden wird
 
 
 class MietFehler(RuntimeError):
@@ -73,22 +96,36 @@ def abbild() -> str:
 
 
 # ================================================================ Angebote
-def angebote(min_kerne: int = 16, welt: bool = False) -> list[dict]:
+def angebote(min_kerne: int = 16, welt: bool = False, bandbreite_max: float | None = None, festpreis: bool = False) -> list[dict]:
     """Moderne Karten (ab RTX 30, `compute_cap` ≥ 8.6; Tesla P4 war 13.12. viermal langsamer), zuverlässig, schnelles Netz,
-    nach Preis je Kern (Engpass ist der Aufbau im Browser)."""
+    nach Preis je Kern (Engpass ist der Aufbau im Browser). Die Bandbreite zählt mit: Preis je Stunde plus erwarteter Download
+    (`GB_JE_MIETE`) × Preis je GB, damit bei gleichem Preis je Kern ein Rechner ohne Bandbreitenkosten vorne liegt.
+    `festpreis`: Rechner, die niemand überbieten kann (Schnitt, 4K); sonst gilt `UNTERBRECHBAR`."""
+    gebot = UNTERBRECHBAR and not festpreis
+    bb = BANDBREITE_MAX if bandbreite_max is None else bandbreite_max
     q = {"verified": {"eq": True}, "external": {"eq": False}, "rentable": {"eq": True}, "rented": {"eq": False},
          "num_gpus": {"eq": 1}, "reliability2": {"gte": 0.98}, "cpu_cores_effective": {"gte": min_kerne}, "cpu_ram": {"gte": 31000},
          "gpu_ram": {"gte": 7500}, "compute_cap": {"gte": 860}, "inet_down": {"gte": 300}, "inet_up": {"gte": 200},
-         "disk_space": {"gte": 40}, "inet_up_cost": {"lte": 0.02}, "inet_down_cost": {"lte": 0.02}, "dph_total": {"lte": HOECHSTPREIS},
-         "order": [["dph_total", "asc"]], "type": "on-demand", "limit": 400, "allocated_storage": 40}  # fmt: skip
+         "disk_space": {"gte": 40}, "inet_up_cost": {"lte": bb}, "inet_down_cost": {"lte": bb}, "dph_total": {"lte": HOECHSTPREIS},
+         "order": [["dph_total", "asc"]], "type": "bid" if gebot else "on-demand", "limit": 400, "allocated_storage": 40}  # fmt: skip
+    if gebot:
+        q.pop("dph_total")  # beim Gebot zählt das Mindestgebot, geprüft unten
     aus = []
     for o in api("POST", "/bundles/", q, oeffentlich=True).get("offers", []):
         land = (o.get("geolocation") or "").strip()[-2:]
         if land == "CN" or (not welt and land not in NAH):
             continue
-        o["preis"] = float(o["dph_total"])
+        if gebot and o.get("min_bid"):
+            o["gebot"] = round(float(o["min_bid"]) * GEBOT_AUFSCHLAG, 4)
+            # In der Gebots-Suche ist `dph_total` schon Mindestgebot + Platte (21.12.2026), kein Festpreis: Bezahlt wird Gebot + Platte.
+            o["preis"] = round(o["gebot"] + max(float(o["dph_total"]) - float(o["min_bid"]), 0.0), 4)
+        else:
+            o["preis"] = float(o["dph_total"])
+        if o["preis"] > HOECHSTPREIS:
+            continue
         aus.append(o)
-    aus.sort(key=lambda o: o["preis"] / max(o["cpu_cores_effective"], 1))
+    netz = lambda o: GB_JE_MIETE * (float(o.get("inet_down_cost") or 0) + 0.1 * float(o.get("inet_up_cost") or 0))
+    aus.sort(key=lambda o: ((o["preis"] + netz(o)) / (leistung(o) * plaetze(o["cpu_cores_effective"], o.get("gpu_ram") or 0)), netz(o)))
     return aus
 
 
@@ -113,18 +150,20 @@ class Rechner:
     """Ein gemieteter Rechner. Zustand für den Pool: `daten()`/`aus_daten()`."""
 
     def __init__(self, id_: int, name: str, preis: float, kerne: float, gpu_ram_mb: float, host: str = "", port: int = 0,
-                 storage_h: float = 0.0):  # fmt: skip
+                 storage_h: float = 0.0, fest: bool = False):  # fmt: skip
         self.id, self.name, self.preis, self.kerne, self.gpu_ram_mb = id_, name, preis, kerne, gpu_ram_mb
         self.host, self.port, self.storage_h = host, port, storage_h
+        self.fest = fest  # Festpreis: kann nicht überboten werden
         self.plaetze = plaetze(kerne, gpu_ram_mb)
 
     def daten(self) -> dict:
         return {"id": self.id, "name": self.name, "preis": self.preis, "kerne": self.kerne, "gpu_ram_mb": self.gpu_ram_mb,
-                "host": self.host, "port": self.port, "storage_h": self.storage_h}  # fmt: skip
+                "host": self.host, "port": self.port, "storage_h": self.storage_h, "fest": self.fest}  # fmt: skip
 
     @classmethod
     def aus_daten(cls, d: dict) -> Rechner:
-        return cls(d["id"], d["name"], d["preis"], d["kerne"], d["gpu_ram_mb"], d.get("host", ""), d.get("port", 0), d.get("storage_h", 0.0))
+        return cls(d["id"], d["name"], d["preis"], d["kerne"], d["gpu_ram_mb"], d.get("host", ""), d.get("port", 0), d.get("storage_h", 0.0),
+                   bool(d.get("fest")))
 
     @classmethod
     def mieten(cls, o: dict, marke: str, pub: str) -> Rechner:
@@ -132,11 +171,13 @@ class Rechner:
         anfrage = {"client_id": "me", "image": abbild(), "disk": 40, "label": marke, "runtype": "ssh_direc ssh_proxy",
                    "env": {"NVIDIA_DRIVER_CAPABILITIES": "all"},
                    "onstart": f"touch /root/.no_auto_tmux; mkdir -p /root/.ssh && echo {shlex.quote(pub)} >> /root/.ssh/authorized_keys"}  # fmt: skip
+        if o.get("gebot"):  # nur in der Gebots-Suche gesetzt; ohne `price` gilt der Festpreis (bis 21.12.2026 ging das Gebot nie mit)
+            anfrage["price"] = o["gebot"]
         r = api("PUT", f"/asks/{o['id']}/", anfrage)
         if not r.get("success") or not r.get("new_contract"):
             raise MietFehler(f"Miete abgelehnt: {str(r)[:200]}")
         storage_h = float(o.get("storage_cost") or 0) * 40 / 730  # $/GB/Monat × 40 GB → $/h, auch gestoppt
-        return cls(int(r["new_contract"]), name, o["preis"], o["cpu_cores_effective"], o["gpu_ram"], storage_h=storage_h)
+        return cls(int(r["new_contract"]), name, o["preis"], o["cpu_cores_effective"], o["gpu_ram"], storage_h=storage_h, fest=not o.get("gebot"))
 
     def status(self) -> dict:
         return api("GET", f"/instances/{self.id}/?owner=me").get("instances") or {}
@@ -153,6 +194,8 @@ class Rechner:
                     self.host, self.port = i["ssh_host"], int(i["ssh_port"])
                 if self.host and b"bereit" in self.ssh("echo bereit", 30, still=True).stdout:
                     return
+            elif i.get("actual_status") in ("exited", "offline") and i.get("intended_status") == "stopped" and time.time() > ende - frist + 40:
+                raise MietFehler("von Vast angehalten (überboten oder vom Vermieter gebraucht)")  # wird nicht mehr: nicht die ganze Frist warten
             elif i.get("actual_status") in ("exited", "offline") and i.get("intended_status") == "running" and time.time() > ende - frist + 120:
                 raise MietFehler(f"startet nicht ({i.get('actual_status')}, {str(i.get('status_msg'))[:160]})")
             time.sleep(8)
@@ -188,6 +231,40 @@ class Rechner:
                 return subprocess.CompletedProcess([], 255, b"", b"Zeitlimit")
             raise MietFehler(f"Rechner {self.id}: „{befehl[:60]}“ nach {zeit} s ohne Ende") from None
 
+    def ssh_sicher(self, befehl: str, zeit: int, eingabe: bytes | None = None) -> subprocess.CompletedProcess:
+        """Wie `ssh`, aber ein Abriss der Verbindung (Code 255) zählt nicht als Scheitern: neu verbinden und noch einmal. Nur für Befehle,
+        die man gefahrlos wiederholen kann (Hochladen, Nachsehen, Holen). 20.12.2026: 33 von 166 Szenen gingen so verloren."""
+        for pause in (*ABRISS_PAUSEN_S, None):
+            res = self.ssh(befehl, zeit, eingabe=eingabe)
+            if res.returncode != 255 or pause is None:
+                return res
+            time.sleep(pause)
+        raise AssertionError("unerreichbar")
+
+    def auftrag(self, befehl: str, marke: str, zeit: int) -> subprocess.CompletedProcess:
+        """Langer Befehl, der am Ende seinen Code in die Datei `marke` schreibt. Reißt die Verbindung, rechnet der Rechner weiter: neu
+        verbinden und auf die Marke warten, statt das bezahlte Ergebnis zu verwerfen (und den Platz doppelt zu belegen)."""
+        # je Auftrag eine eigene Marke: eine liegen gebliebene vom vorigen Paket dieses Platzes darf nie für dieses gelten
+        m, ende = shlex.quote(f"{marke}_{uuid.uuid4().hex[:10]}"), time.time() + zeit
+        res = self.ssh(f"rm -f {m}; touch {m}.an; ( {befehl} ); c=$?; echo $c > {m}; exit $c", zeit)
+        fehl = 0
+        while res.returncode == 255 and time.time() < ende and fehl <= len(ABRISS_PAUSEN_S):
+            time.sleep(ABRISS_PAUSEN_S[min(fehl, len(ABRISS_PAUSEN_S) - 1)])
+            # 97 = nie angekommen, 98 = rechnet noch
+            s = self.ssh(f"for i in $(seq 1 20); do [ -f {m} ] && exit $(cat {m}); [ -f {m}.an ] || exit 97; sleep 2; done; exit 98", 90, still=True)
+            if s.returncode == 97:
+                res = self.ssh(f"rm -f {m}; touch {m}.an; ( {befehl} ); c=$?; echo $c > {m}; exit $c", max(1, int(ende - time.time())))
+                fehl += 1
+            elif s.returncode == 255:
+                fehl += 1
+            elif s.returncode != 98:
+                res = s
+            else:
+                fehl = 0
+        if res.returncode != 255:
+            self.ssh(f"rm -f {m} {m}.an", 30, still=True)
+        return res
+
     def hoch(self, dateien: dict[str, Path | bytes], zeit: int = 1800) -> None:
         if not dateien:
             return
@@ -198,44 +275,110 @@ class Rechner:
                 info = tarfile.TarInfo(ziel.lstrip("/"))
                 info.size, info.mode = len(daten), 0o644
                 tar.addfile(info, io.BytesIO(daten))
-        r = self.ssh("tar -xzf - -C /", zeit, eingabe=puffer.getvalue())
+        # Erst ganz ankommen, dann auspacken, je Versuch in eine eigene Datei: der Rest eines abgerissenen Versuchs darf nie etwas
+        # überschreiben (20.12.2026, q062: „pickle data was truncated“)
+        daten = puffer.getvalue()
+        r = self.ssh_sicher(f"t=/tmp/mw_hoch_$$; cat > $t; [ $(wc -c < $t) -eq {len(daten)} ] && tar -xzf $t -C /; c=$?; rm -f $t; exit $c", zeit, eingabe=daten)
         if r.returncode != 0:
             raise MietFehler(f"Hochladen auf {self.id} gescheitert: {r.stderr.decode(errors='replace')[-300:]}")
+
+    def hoch_gross(self, ziel: str, quelle: Path, zeit: int = 3600) -> None:
+        """Eine große Datei hochladen und nach einem Abriss dort weitermachen, wo sie steht. Jeder Versuch schreibt an seine eigene Stelle
+        (`dd seek`): ein Nachzügler eines abgerissenen Versuchs schreibt höchstens dieselben Bytes noch einmal. Am Ende zählt die Prüfsumme."""
+        with open(quelle, "rb") as f:
+            h = hashlib.sha256()
+            while b := f.read(1 << 20):
+                h.update(b)
+        soll, groesse = h.hexdigest(), quelle.stat().st_size
+        teil, block = shlex.quote(f"{ziel}.teil_{soll[:12]}"), 1 << 20
+        fehl, vorher = 0, -1
+        while True:
+            s = self.ssh_sicher(f"mkdir -p {shlex.quote(str(Path(ziel).parent))}; wc -c < {teil} 2>/dev/null || echo 0", 60)
+            da = int(s.stdout.decode(errors="replace").strip() or 0) if s.returncode == 0 else 0
+            if da >= groesse:
+                break
+            fehl = 0 if da > vorher else fehl + 1
+            if fehl > len(ABRISS_PAUSEN_S) + 1:
+                raise MietFehler(f"Hochladen von {quelle.name} auf {self.id} kommt nicht voran ({da / 1e6:.0f} von {groesse / 1e6:.0f} MB)")
+            if vorher >= 0:
+                time.sleep(ABRISS_PAUSEN_S[min(fehl, len(ABRISS_PAUSEN_S) - 1)])
+            vorher, ab = da, da // block
+            with open(quelle, "rb") as f:
+                f.seek(ab * block)
+                try:
+                    subprocess.run([*self._cmd(), f"dd of={teil} bs={block} seek={ab} conv=notrunc 2>/dev/null"], check=False, stdin=f, capture_output=True, timeout=zeit)
+                except subprocess.TimeoutExpired:
+                    raise MietFehler(f"Hochladen von {quelle.name} auf {self.id} nach {zeit} s ohne Ende") from None
+        p = self.ssh_sicher(f"(sha256sum {teil} 2>/dev/null || shasum -a 256 {teil}) | cut -d' ' -f1", 600).stdout.decode(errors="replace").strip()
+        if p != soll:
+            self.ssh_sicher(f"rm -f {teil}", 60)
+            raise MietFehler(f"Hochladen von {quelle.name} auf {self.id}: Prüfsumme stimmt nicht")
+        self.ssh_sicher(f"[ -f {teil} ] && mv -f {teil} {shlex.quote(ziel)}; [ -f {shlex.quote(ziel)} ]", 60)
 
     def abgleichen(self, dateien: dict[str, Path]) -> int:
         """Nur hochladen, was auf dem Rechner fehlt oder eine andere Größe hat (Puppen, Teile, Code je Projekt). Liefert Bytes."""
         if not dateien:
             return 0
         pfade = " ".join(shlex.quote(p) for p in dateien)
-        r = self.ssh(f"for f in {pfade}; do [ -f \"$f\" ] && stat -c '%s %n' \"$f\"; done; true", 120)
+        r = self.ssh_sicher(f"for f in {pfade}; do [ -f \"$f\" ] && stat -c '%s %n' \"$f\"; done; true", 120)
         da = {}
         for zeile in r.stdout.decode(errors="replace").splitlines():
             groesse, _, pfad = zeile.partition(" ")
             if groesse.isdigit():
                 da[pfad] = int(groesse)
         fehlt = {z: q for z, q in dateien.items() if da.get(z) != q.stat().st_size}
-        namen = list(fehlt)
-        for i in range(0, len(namen), 40):
-            self.hoch({z: fehlt[z] for z in namen[i : i + 40]})
+        paket, voll = {}, 0
+        for z, q in fehlt.items():
+            n = q.stat().st_size
+            if n > PAKET_B:
+                self.hoch_gross(z, q)
+                continue
+            if paket and (voll + n > PAKET_B or len(paket) >= 40):
+                self.hoch(paket)
+                paket, voll = {}, 0
+            paket[z], voll = q, voll + n
+        self.hoch(paket)
         return sum(q.stat().st_size for q in fehlt.values())
 
     def holen(self, pfad: str, zeit: int = 900) -> bytes:
-        r = self.ssh(f"cat {shlex.quote(pfad)}", zeit)
+        r = self.ssh_sicher(f"cat {shlex.quote(pfad)}", zeit)
         if r.returncode != 0:
             raise MietFehler(f"Holen von {pfad} gescheitert: {r.stderr.decode(errors='replace')[-300:]}")
         return r.stdout
 
     def holen_datei(self, pfad: str, ziel: Path, zeit: int = 3600) -> Path:
-        """Große Dateien (fertiges Video) direkt in eine Datei streamen, nicht in den Speicher."""
-        teil = ziel.with_suffix(ziel.suffix + ".teil")
-        with open(teil, "wb") as f:
-            try:
-                r = subprocess.run([*self._cmd(), f"cat {shlex.quote(pfad)}"], check=False, stdout=f, stderr=subprocess.PIPE, timeout=zeit)
-            except subprocess.TimeoutExpired:
-                raise MietFehler(f"Holen von {pfad} nach {zeit} s ohne Ende") from None
-        if r.returncode != 0:
+        """Große Dateien (fertiges Video) direkt in eine Datei streamen, nicht in den Speicher. Nach einem Abriss geht es dort weiter, wo es
+        aufhörte, auch über mehrere Aufrufe (solange auf dem Rechner dieselbe Datei liegt: Größe und Änderungszeit). Aufgegeben wird erst, wenn
+        mehrmals nacheinander nichts mehr ankommt."""
+        teil, merk = ziel.with_suffix(ziel.suffix + ".teil"), ziel.with_suffix(ziel.suffix + ".teil.txt")
+        s = self.ssh_sicher(f"stat -c '%s %Y' {shlex.quote(pfad)} 2>/dev/null || stat -f '%z %m' {shlex.quote(pfad)}", 60)
+        kennung = s.stdout.decode(errors="replace").strip() if s.returncode == 0 else ""
+        soll = int(kennung.split()[0]) if kennung[:1].isdigit() else None
+        if not kennung or not merk.exists() or merk.read_text(encoding="utf-8") != f"{pfad} {kennung}":
             teil.unlink(missing_ok=True)
-            raise MietFehler(f"Holen von {pfad} gescheitert: {r.stderr.decode(errors='replace')[-300:]}")
+        merk.write_text(f"{pfad} {kennung}", encoding="utf-8")
+        fehl = 0
+        while True:
+            da = teil.stat().st_size if teil.exists() else 0
+            with open(teil, "ab") as f:
+                try:
+                    r = subprocess.run([*self._cmd(), f"tail -c +{da + 1} {shlex.quote(pfad)}"], check=False, stdout=f, stderr=subprocess.PIPE, timeout=zeit)
+                except subprocess.TimeoutExpired:
+                    raise MietFehler(f"Holen von {pfad} nach {zeit} s ohne Ende") from None
+            jetzt = teil.stat().st_size
+            ganz = jetzt == soll if soll is not None else r.returncode == 0
+            if ganz or r.returncode not in (0, 255):
+                break
+            fehl = 0 if jetzt > da else fehl + 1
+            if fehl > len(ABRISS_PAUSEN_S) or (soll is not None and jetzt > soll):
+                break
+            time.sleep(ABRISS_PAUSEN_S[max(0, fehl - 1)])
+        if not ganz:
+            if r.returncode not in (0, 255) or (soll is not None and jetzt > soll):  # Datei fehlt oder passt nicht: nichts zum Fortsetzen
+                teil.unlink(missing_ok=True)
+                merk.unlink(missing_ok=True)
+            raise MietFehler(f"Holen von {pfad} gescheitert ({jetzt / 1e6:.0f} MB da): {r.stderr.decode(errors='replace')[-300:]}")
         teil.replace(ziel)
+        merk.unlink(missing_ok=True)
         return ziel
 

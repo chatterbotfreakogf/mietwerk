@@ -2,7 +2,8 @@
 
 Jede Minute: Rechner mit belegtem Platz gelten als in Arbeit. Ein laufender Rechner ohne Arbeit seit `LEERLAUF_S` (5 Min.) wird
 ganz abgegeben (Bereitschaft bis dahin wird als „warm halten“ gebucht; ZS266), ein gestoppter aus älteren Ständen nach `GESTOPPT_S`.
-Rechner, die Vast nicht mehr kennt, verschwinden aus dem Pool."""
+Rechner, die Vast nicht mehr kennt, verschwinden aus dem Pool. Umgekehrt werden Rechner mit unserem Etikett, die in keinem Pool stehen,
+nach `pool.VERWAIST_S` abgegeben (23.12.: verwaiste liefen bis zu 15,9 h unbemerkt); vorher endet der Hausmeister nicht."""
 
 from __future__ import annotations
 
@@ -29,12 +30,18 @@ def runde() -> int:
             with pool._gesperrt() as z:
                 z["rechner"].pop(schluessel, None)
             continue
-        if pool.belegt(r.id, r.plaetze):
+        if pool.belegt(r.id, r.plaetze) or pool.gehalten(d):
             with pool._gesperrt() as z:
                 if schluessel in z["rechner"]:
                     z["rechner"][schluessel]["t_letzt"] = jetzt
             continue
-        if d.get("status") == "laeuft" and jetzt - d.get("t_letzt", jetzt) > pool.LEERLAUF_S:
+        if d.get("status") == "startet" and jetzt - d.get("t_start", jetzt) > pool.VERWAIST_S:  # der Lauf, der ihn mietete, ist tot
+            with contextlib.suppress(MietFehler):
+                r.abgeben()
+                with pool._gesperrt() as z:
+                    z["rechner"].pop(schluessel, None)
+                print(f"{time.strftime('%H:%M')} Rechner {r.id} ({r.name}) abgegeben (beim Start liegen geblieben)", flush=True)
+        elif d.get("status") == "laeuft" and jetzt - d.get("t_letzt", jetzt) > pool.LEERLAUF_S:
             with contextlib.suppress(MietFehler):
                 with pool._gesperrt() as z:  # erst aus dem Pool, damit kein Lauf ihn in dieser Sekunde noch nimmt
                     if pool.belegt(r.id, r.plaetze):
@@ -50,7 +57,12 @@ def runde() -> int:
                 with pool._gesperrt() as z:
                     z["rechner"].pop(schluessel, None)
                 print(f"{time.strftime('%H:%M')} Rechner {r.id} ({r.name}) abgegeben (lange gestoppt)", flush=True)
-    return len(pool.zustand()["rechner"])
+    try:
+        offen = pool.verwaiste_abgeben(melden=lambda s: print(f"{time.strftime('%H:%M')}{s}", flush=True))
+    except MietFehler as e:  # ohne Auskunft von Vast nicht enden, sonst sieht niemand mehr nach
+        print(f"{time.strftime('%H:%M')} Vast antwortet nicht: {str(e)[:120]}", flush=True)
+        offen = 1
+    return len(pool.zustand()["rechner"]) + offen
 
 
 def main() -> None:
