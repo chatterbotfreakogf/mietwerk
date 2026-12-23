@@ -133,3 +133,80 @@ aus der Vast-Schnittstelle.
 - **Die Rohfiguren** (`reel-teile`, 956 Dateien) liegen vollständig nur auf dem Mac und im alten Modal-Konto. Im neuen Konto sind es 384. Nötig sind sie erst für neue Puppen-Fassungen.
 - **Das Kisten-Reel:** Clip-Abnahme durch den Nutzer, Schnitt, Paket, Bewertung.
 
+
+## Reels-Sitzung 15.12.2026 nachmittags: ein Rechner ohne Grafik im Browser (zur Kenntnis für beide Projekte)
+- **Befund:** Auf `RTX 4060 Ti·24K·HU` (Vast-Rechner 66027207, auch schon 66014635 desselben Hosts) meldet HyperFrames „browserGpuMode=hardware
+  … no hardware GPU“: Chrome rechnet WebGL in Software (llvmpipe), obwohl `nvidia-smi` die Karte zeigt. Leichte Szenen gehen, schwere
+  (Figuren, Feuer, Wald) brauchen dort 15 Minuten und mehr und laufen in die Zeitgrenze (Proben: `Runtime.callFunctionOn timed out`,
+  Clips: `capture_streaming stalled`). Auf RTX 3060/3060 Ti/3070/5070 anderer Hosts liefen dieselben Clips in 20–50 s.
+- **Umgehung in dieser Sitzung (nichts am Mietwerk geändert):** `MIETWERK_KERNE_JE_PLATZ=12 MIETWERK_SZENEN_JE_RECHNER=1/2`; den kaputten
+  Rechner haben wir nicht abgegeben, weil die Youtube-Sitzung gerade einen Platz darauf belegte.
+- **Vorschlag (noch nicht gebaut, Abstimmung nötig):** beim Einrichten neben `nvidia-smi` eine WebGL-Probe im Browser; meldet sie Software,
+  den Rechner verwerfen. Gemeinsames Werkzeug: nur nach Absprache ändern.
+- Zweimal blieb ein neu gemieteter `RTX 3090·28K·SE` 600 s unerreichbar und wurde verworfen (kostet nur Wartezeit).
+
+## YouTube-Sitzung 15.12.2026 abends: Grafik-Prüfung beim Einrichten gebaut (Auftrag des Nutzers ZS517 „fixe die probleme und vermeide sowas in zukunft“)
+- **Ursache gemessen:** auf dem Host von `RTX 4060 Ti·24K·HU` (Vast-Maschine 154947, Rechner 66027207 und 66051815) fehlt im Container
+  der Grafik-Treiber von NVIDIA (`ldconfig -p` ohne `libEGL_nvidia`, in `/usr/share/glvnd/egl_vendor.d/` nur `50_mesa.json`), obwohl
+  `nvidia-smi` die Karte zeigt. Chrome nimmt dann Mesa (llvmpipe). Bei YouTube: 45 von 126 Proben dort in Software, zwei in Zeitüberschreitung (940 s).
+- **Gebaut (`pool.py`, Test `test_gesperrte_maschine_wird_nicht_mehr_angeboten`):** nach `nvidia-smi` prüft das Einrichten
+  `ldconfig -p | grep -q libEGL_nvidia`. Fehlt er, wird der Rechner verworfen und seine Maschine in `~/.mietwerk/gesperrt.json`
+  eingetragen; `angebote` werden vor dem Mieten ohne gesperrte Maschinen gefiltert. Maschine 154947 ist eingetragen.
+  Die offenen, nicht von mir stammenden Änderungen (Bandbreite) sind unberührt; der Rest ist additiv.
+- Ein Rechner mit Treiber (RTX 3060·16K·ES) bestand die Prüfung sofort; eine WebGL-Probe im Browser wäre noch genauer, kostet aber je Miete einen Browserstart.
+
+## Reels-Sitzung 15.12.2026 abends: Grafikspeicher je Auftrag und zweiter Versuch bei Rechnerausfall (Nutzer: „löse es jetzt ein für allemal“)
+- **Anlass (Annie-Reel):** Das Klangmodell (MOSS, `klang_arbeiter.sh` über `ausfuehren`) braucht 16 GB Grafikspeicher. Zweimal kam
+  eine RTX 3060 mit 12 GB; beim ersten Mal lief jeder Klang in „FEHLER Speicher“ und der Auftrag endete ohne Datei, aber ohne Fehler.
+  Dazu brach einmal mitten im Auftrag die Verbindung weg („Connection … closed by remote host“): der ganze Auftrag war verloren.
+- **Gebaut (additiv, Vorgaben wie bisher):** `rechner_besorgen(..., gpu_ram_mb=0, ohne=None)` überspringt Pool-Rechner mit zu wenig
+  Grafikspeicher und filtert Angebote danach; `ohne` schließt eben ausgefallene Rechner aus. `pool.ausgefallen(r, grund)` nimmt
+  einen Rechner aus dem Pool und gibt ihn ab. `lauf.ausfuehren(..., gpu_ram_mb=0)` und `lauf.stapel_viele`: scheitert etwas, wird der
+  Rechner dreimal gefragt („echo bereit“); antwortet er nicht, ist er ausgefallen, wird abgegeben, und Auftrag bzw. Paket laufen
+  **einmal** auf einem anderen Rechner (`VERSUCHE_BEI_AUSFALL = 2`). Scheitert die Arbeit auf einem erreichbaren Rechner, wird nichts
+  wiederholt. Ohne Ersatzrechner gelten die übrigen Pakete als gescheitert, statt ewig zu warten. Tests:
+  `test_auftrag_bekommt_genug_grafikspeicher`, `test_ausgefallener_rechner_auftrag_laeuft_auf_anderem`,
+  `test_paket_laeuft_nach_ausfall_auf_anderem_rechner`. Die Grafik-Prüfung und Sperrliste der YouTube-Sitzung bleiben unverändert.
+
+## YouTube-Sitzung 20.12.2026: Abriss der Verbindung kostet keine Szene mehr
+- **Anlass:** „Connection reset by peer“ ließ 33 von 166 Szenen scheitern, obwohl die Rechner erreichbar waren und weiterrechneten.
+- **Gebaut (additiv):** `Rechner.ssh_sicher` (Wiederholung bei Code 255), `Rechner.auftrag` (Marke je Auftrag, nach Abriss auf das Ergebnis warten),
+  `holen_datei` lädt ab der Abbruchstelle weiter, `hoch` packt erst aus, wenn alles angekommen ist. Vier neue Tests, jeweils mit Gegenprobe.
+
+## Sparhebel (21.12.)
+Anlass: Die Reels-Sitzung baut 20 Reels mit bis zu 20 gleichzeitigen Sitzungen. Abgestimmt mit der YouTube-Sitzung (Plan dort:
+`Youtube/docs/KOSTEN-VAST.md`; Befund: 91 % der Kosten sind Mietzeit, rund zwei Drittel davon Leerlauf). Plan der Reels:
+`Reels Projekt/docs/MASTERPLAN-20-REELS.md`, Abschnitt 7.
+
+**1. Gemeinsame Obergrenze der Rechner (gebaut, `mietwerk/pool.py`).**
+- Bisher galt `HOECHSTENS` (`MIETWERK_RECHNER_MAX`, 4) je Aufruf von `rechner_besorgen`: 20 Prozesse hätten bis zu 80 Rechner mieten können.
+- Jetzt zählt `_belegt` unter der Pool-Sperre alle Rechner mit Status „laeuft“ oder „startet“ sowie die Reservierungen (`pool.json` → `reserviert`).
+  Vor jedem `Rechner.mieten` reserviert `_reservieren` einen Platz. Der echte Eintrag (mit Feld `projekt`) ersetzt die Reservierung.
+  Scheitert das Mieten, ist sie sofort frei; scheitert die Prüfung danach, wird der Eintrag wie bisher entfernt. Verwaiste Reservierungen verfallen nach `RESERVIERUNG_S` = 900 s.
+- Ist die Grenze erreicht, arbeitet `_besorgen` mit laufenden, vollen Rechnern (`platz_warten` wartet auf einen Platz).
+  Ohne solche Rechner prüft `rechner_besorgen` alle `GRENZE_TAKT_S` = 15 s neu, höchstens `MIETWERK_GRENZE_WARTEN_S` (1800 s).
+  Im Protokoll steht dann: „Grenze 8 erreicht, warte auf Platz (n/8, davon youtube x, reel y)“ (`grenze_text`).
+- Schalter: `MIETWERK_RECHNER_GESAMT` (Standard 8, über alle Prozesse und Projekte), `MIETWERK_RECHNER_PROJEKT` (Standard 0 = wie GESAMT; die Reels-Welle setzt 6),
+  `MIETWERK_GRENZE_WARTEN_S` (1800). Alte Einträge ohne `projekt` zählen nur zur Gesamtgrenze.
+- Tests: `test_obergrenze_mietet_nicht_ueber_gesamt`, `test_obergrenze_je_projekt_und_reservierung`, `test_verwaiste_reservierung_verfaellt`,
+  `test_abgelehnter_rechner_gibt_reservierung_frei`, `test_grenze_wartet_mit_meldung`. Danach `uv run pytest -q`: 21 grün.
+  Die 4 ruff-Meldungen PLW1510 stammen aus dem älteren, offenen Arbeitsstand.
+
+**2. Schnitte vermischen sich nicht mehr (gebaut im Reels-Projekt, keine Änderung am Mietwerk).** Ursache war der feste Arbeitsordner
+`/mw/reel/schnitt/` in `Reels Projekt/pipeline/06_schnitt.py`. Jetzt gilt `/mw/reel/schnitt/<lauf>/`; die Marke `/tmp/mw_<projekt>_<platz>.ende` war ohnehin je Platz eindeutig.
+
+**3. Proben nur für geänderte Szenen (Fingerabdruck): geplant, noch nicht gebaut.** Bedingungen der YouTube-Sitzung: Der Schlüssel umfasst
+das ganze Paket (alle Dateien, Figuren, Schalter, Modul-Code, Rahmen-Version), die Ablage ist je Projekt getrennt, `MIETWERK_PROBEN_CACHE=0`
+schaltet ihn ab, und ein Test zeigt, dass eine geänderte Datei die Probe neu auslöst.
+
+**Messwerte:** vorher (Reels, `abrechnung` bis 21.12.): 7,07 $ für rund 25 Reels, etwa 0,28 $ je Reel; Pool-Anteil gesamt 4,68 $.
+Nachher: wird nach der ersten Welle der 20 Reels eingetragen (Rechnerstunden, $, Leerlauf-Anteil).
+
+## YouTube-Sitzung 23.12.2026: Ausfälle kosten keine fertige Arbeit mehr (ZS836, ZS840)
+- **Anlass:** Sechs überbotene Rechner in einer Stunde; Pakete galten nach dem zweiten Ausfall als gescheitert, ein Lauf hing ohne Rechner,
+  Hochladen auf einen Rechner hielt alle anderen an, zwei verwaiste Mieten liefen Tage leer.
+- **Gebaut:** Ersatz oder klares Ende statt Hängen, fünf Versuche je Paket, Sperre je Rechner statt gemeinsam, Zeile „x von y fertig und abgelegt“,
+  Übertragungen setzen nach Abriss fort und prüfen die Prüfsumme, langsame oder überlastete Rechner werden 24 h gesperrt, der Hausmeister gibt
+  verwaiste Rechner mit eigenem Etikett ab. Tests `tests/test_zuverlaessig.py`, am alten Stand rot.
+- **Schalter `festpreis`** (`stapel_viele`, `ausfuehren`): Rechner, die niemand überbieten kann. Vorgabe aus; YouTube schaltet ihn ein, für Reels bleibt es beim Gebot.
+- **Echter Lauf:** drei Clips in 79 s zum Festpreis, rund 0,01 $.
