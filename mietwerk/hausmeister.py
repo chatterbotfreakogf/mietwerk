@@ -3,12 +3,16 @@
 Jede Minute: Rechner mit belegtem Platz gelten als in Arbeit. Ein laufender Rechner ohne Arbeit seit `LEERLAUF_S` (5 Min.) wird
 ganz abgegeben (Bereitschaft bis dahin wird als „warm halten“ gebucht; ZS266), ein gestoppter aus älteren Ständen nach `GESTOPPT_S`.
 Rechner, die Vast nicht mehr kennt, verschwinden aus dem Pool. Umgekehrt werden Rechner mit unserem Etikett, die in keinem Pool stehen,
-nach `pool.VERWAIST_S` abgegeben (23.12.: verwaiste liefen bis zu 15,9 h unbemerkt); vorher endet der Hausmeister nicht."""
+nach `pool.VERWAIST_S` abgegeben (23.12.: verwaiste liefen bis zu 15,9 h unbemerkt); vorher endet der Hausmeister nicht.
+
+Herzschlag (ZS907, 31.12.): Jede Runde berührt er auf jedem Rechner des Pools die Datei `vast.HERZ`. Bleibt das aus (Netz weg, Mac
+schläft, Hausmeister tot, Rechner steht in keinem Pool), gibt sich der Rechner nach `vast.TOTMANN_S` selbst ab (`vast.totmann`)."""
 
 from __future__ import annotations
 
 import contextlib
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from . import kasse, pool
 from .vast import MietFehler, Rechner
@@ -16,10 +20,21 @@ from .vast import MietFehler, Rechner
 TAKT_S = 60
 
 
+def herzschlag(eintraege: dict) -> int:
+    """Lebenszeichen an alle laufenden Rechner des Pools, gleichzeitig (ein unerreichbarer hält die anderen nicht auf). Hängt nicht an
+    der Auskunft von Vast: antwortet nur Vast nicht, leben die Rechner weiter. Liefert, wie viele es angenommen haben."""
+    rechner = [Rechner.aus_daten(d) for d in eintraege.values() if d.get("host") and d.get("status") in ("laeuft", "startet")]
+    if not rechner:
+        return 0
+    with ThreadPoolExecutor(max_workers=min(8, len(rechner))) as ex:
+        return sum(ex.map(lambda r: r.herzschlag(), rechner))
+
+
 def runde() -> int:
     jetzt = time.time()
     with pool._gesperrt() as z:
         eintraege = {k: dict(v) for k, v in z["rechner"].items()}
+    herzschlag(eintraege)
     for schluessel, d in eintraege.items():
         r = Rechner.aus_daten(d)
         try:

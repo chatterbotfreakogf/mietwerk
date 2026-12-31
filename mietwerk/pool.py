@@ -13,6 +13,7 @@ import contextlib
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -48,6 +49,7 @@ PROBE_B, PROBE_S = 10_000_000, 30
 LEITUNG_MIN = float(os.environ.get("MIETWERK_LEITUNG_MIN", "1.0"))  # MB/s
 LAST_JE_KERN_MAX = 4.0
 SPERRE_LEITUNG_H = 24.0
+HAUSMEISTER_STAND = 2  # 2 = sendet den Herzschlag für den Totmannschalter (ZS907); ein laufender älterer Hausmeister wird ersetzt
 VERWAIST_S = 600  # so alt ist ein Rechner mit unserem Etikett, der in keinem Pool steht, bevor ihn der Hausmeister abgibt
 
 
@@ -167,16 +169,32 @@ def _loslassen() -> None:
                 d["t_letzt"] = time.time()
 
 
+def _ist_hausmeister(pid: int) -> bool:
+    """Läuft unter dieser Nummer wirklich ein Hausmeister? (Die Nummer aus einer alten Datei kann längst einem fremden Programm gehören:
+    dann hielt die bloße Abfrage „lebt“ einen neuen Start für immer auf.)"""
+    try:
+        r = subprocess.run(["ps", "-p", str(pid), "-o", "command="], check=False, capture_output=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return b"mietwerk.hausmeister" in r.stdout
+
+
 def _hausmeister_starten() -> None:
-    pid_datei = ORDNER / "hausmeister.pid"
+    """Der Hausmeister gibt Rechner ab und sendet ihnen den Herzschlag (`vast.totmann`). Läuft noch einer aus einem älteren Stand (ohne
+    Herzschlag), wird er ersetzt: sonst gäben sich neu gemietete Rechner nach `TOTMANN_S` mitten in der Arbeit selbst ab."""
+    pid_datei, stand_datei = ORDNER / "hausmeister.pid", ORDNER / "hausmeister.stand"
     if pid_datei.exists():
-        with contextlib.suppress(ValueError, ProcessLookupError, PermissionError):
-            os.kill(int(pid_datei.read_text()), 0)
-            return
+        with contextlib.suppress(ValueError, ProcessLookupError, PermissionError, OSError):
+            pid = int(pid_datei.read_text())
+            if _ist_hausmeister(pid):
+                if stand_datei.exists() and stand_datei.read_text().strip() == str(HAUSMEISTER_STAND):
+                    return
+                os.kill(pid, signal.SIGTERM)
     log = open(ORDNER / "hausmeister.log", "a")  # noqa: SIM115
     p = subprocess.Popen([sys.executable, "-m", "mietwerk.hausmeister"], cwd=str(Path(__file__).resolve().parents[1]),
                          stdout=log, stderr=log, start_new_session=True)  # fmt: skip
     pid_datei.write_text(str(p.pid))
+    stand_datei.write_text(str(HAUSMEISTER_STAND))
 
 
 def ausgefallen(r: Rechner, grund: str, melden=print) -> None:

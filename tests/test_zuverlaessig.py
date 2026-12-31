@@ -282,3 +282,35 @@ def test_angehaltener_rechner_wird_sofort_aufgegeben(monkeypatch):
     with pytest.raises(MietFehler, match="angehalten"):
         Rechner(1, "r", 0.1, 8, 16000).warten(600)
     assert uhr[0] < 60
+
+
+# ---------------------------------------------------------------- Totmannschalter (YouTube ZS907, 31.12.2026)
+def test_jede_miete_bringt_den_totmannschalter_mit(miete):
+    fragen = []
+    miete.setattr(vast, "api", lambda m, p, q=None, **k: fragen.append(q) or {"success": True, "new_contract": 77})
+    miete.setattr(vast, "abbild", lambda: "bild")
+    Rechner.mieten({"id": 1, "gpu_name": "RTX", "cpu_cores_effective": 16, "gpu_ram": 16000, "preis": 0.1}, "mietwerk-yt-1", "ssh-ed25519 AAAA k")
+    start = fragen[0]["onstart"]
+    assert f"touch {vast.HERZ}" in start and ".mw_totmann.py" in start and "authorized_keys" in start
+    assert len(start) < 3500  # Vast kürzt lange Startzeilen
+    code = vast._TOTMANN.replace("@FRIST@", str(vast.TOTMANN_S)).replace("@HERZ@", vast.HERZ).replace("@API@", vast.API)
+    compile(code, "totmann", "exec")
+    assert "@" not in vast.totmann(120).split("base64")[0] and '"DELETE"' in code and "CONTAINER_API_KEY" in code
+
+
+def test_hausmeister_sendet_herzschlag_nur_an_laufende_mit_adresse(miete):
+    _vast(miete, {})
+    rufe = []
+    miete.setattr(Rechner, "status", lambda self: {"actual_status": "running"})
+    miete.setattr(Rechner, "ssh", lambda self, befehl, zeit, eingabe=None, still=False: rufe.append((self.id, befehl)) or _A(0))
+    grund = {**Rechner(0, "a", 0.1, 16, 16000).daten(), "t_letzt": time.time(), "t_start": time.time(), "haelt": os.getpid()}
+    with pool._gesperrt() as z:
+        z["rechner"] = {"31": {**grund, "id": 31, "status": "laeuft", "host": "1.2.3.4", "port": 22},
+                        "32": {**grund, "id": 32, "status": "startet"},  # noch ohne Adresse: sein Startskript hat die Datei eben angelegt
+                        "33": {**grund, "id": 33, "status": "gestoppt", "host": "1.2.3.5", "port": 22}}  # fmt: skip
+    hausmeister.runde()
+    assert [r for r in rufe if "mw_herz" in r[1]] == [(31, f"touch {vast.HERZ}")]
+
+
+def test_fremdes_programm_unter_alter_nummer_ist_kein_hausmeister():
+    assert not pool._ist_hausmeister(os.getpid()) and not pool._ist_hausmeister(99999999)

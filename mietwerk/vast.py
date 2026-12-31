@@ -5,6 +5,7 @@ Der Mac rendert nie: er schickt nur Dateien und holt Ergebnisse. Schlüssel nie 
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import io
 import os
@@ -52,6 +53,60 @@ ABRISS_PAUSEN_S = (3, 10, 25)  # so lange warten, bevor nach einem Abriss der Ve
 
 class MietFehler(RuntimeError):
     pass
+
+
+# ================================================================ Totmannschalter
+# YouTube ZS907 (31.12.2026): „Mietrechner müssen immer ausgehen und nicht mein Guthaben verbrennen“. Viermal (23., 27., 30., 31.12.) liefen
+# Rechner 10 bis 55 Stunden leer, weil nur der Mac sie abgeben kann: Netz weg, Mac schläft oder der Hausmeister ist tot, und niemand
+# sieht mehr nach. Darum wacht jeder Rechner über sich selbst: Kommt `TOTMANN_S` lang kein Herzschlag vom Mac (der Hausmeister berührt
+# jede Minute `HERZ`), gibt er sich mit seinem eigenen Schlüssel (`CONTAINER_API_KEY`, gilt nur für ihn) bei Vast ab; geht das nicht,
+# hält er sich an. Bewiesen am echten Rechner: `python -m mietwerk totmanntest`.
+TOTMANN_S = int(os.environ.get("MIETWERK_TOTMANN_S", "1200"))
+HERZ = "/root/.mw_herz"
+_TOTMANN = """import os, time, urllib.request
+def env(n):
+    v = os.environ.get(n, "")
+    if not v:
+        try:
+            for z in open("/proc/1/environ", "rb").read().split(b"\\0"):
+                if z.startswith(n.encode() + b"="):
+                    v = z.split(b"=", 1)[1].decode()
+        except OSError:
+            pass
+    return v
+K, I, F, H = env("CONTAINER_API_KEY"), env("CONTAINER_ID"), @FRIST@, "@HERZ@"
+def sag(*a):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, flush=True)
+def ruf(m, d):
+    q = urllib.request.Request("@API@/instances/" + I + "/", data=d, method=m,
+                               headers={"Authorization": "Bearer " + K, "Content-Type": "application/json", "User-Agent": "mietwerk-totmann"})
+    return urllib.request.urlopen(q, timeout=30).read()[:200]
+sag("Totmann wacht: Frist", F, "s, Rechner", I or "?", "Schluessel", "da" if K else "FEHLT")
+while True:
+    time.sleep(20)
+    try:
+        alt = time.time() - os.path.getmtime(H)
+    except OSError:
+        alt = F + 1
+    if alt <= F:
+        continue
+    sag("kein Herzschlag seit", int(alt), "s: abgeben")
+    for m, d in (("DELETE", b"{}"), ("PUT", b'{"state": "stopped"}')):
+        try:
+            sag(m, ruf(m, d))
+            break
+        except Exception as e:
+            sag(m, "ging nicht:", e)
+    time.sleep(40)
+"""
+
+
+def totmann(frist: int | None = None) -> str:
+    """Shell-Zeile für `onstart`: Herzschlag-Datei anlegen und den Wächter im Hintergrund starten (Protokoll `/root/.mw_totmann.log`).
+    Der Wächter kommt als base64 mit, damit er ohne neues Startpaket auf jedem Rechner läuft; er braucht nur python3."""
+    code = _TOTMANN.replace("@FRIST@", str(int(frist or TOTMANN_S))).replace("@HERZ@", HERZ).replace("@API@", API)
+    b64 = base64.b64encode(code.encode()).decode()
+    return f"touch {HERZ}; echo {b64} | base64 -d > /root/.mw_totmann.py; (nohup python3 /root/.mw_totmann.py > /root/.mw_totmann.log 2>&1 &)"
 
 
 # ================================================================ Schnittstelle
@@ -166,11 +221,11 @@ class Rechner:
                    bool(d.get("fest")))
 
     @classmethod
-    def mieten(cls, o: dict, marke: str, pub: str) -> Rechner:
+    def mieten(cls, o: dict, marke: str, pub: str, totmann_s: int | None = None) -> Rechner:
         name = f"{o['gpu_name']}·{int(o['cpu_cores_effective'])}K·{(o.get('geolocation') or '?')[-2:]}"
         anfrage = {"client_id": "me", "image": abbild(), "disk": 40, "label": marke, "runtype": "ssh_direc ssh_proxy",
                    "env": {"NVIDIA_DRIVER_CAPABILITIES": "all"},
-                   "onstart": f"touch /root/.no_auto_tmux; mkdir -p /root/.ssh && echo {shlex.quote(pub)} >> /root/.ssh/authorized_keys"}  # fmt: skip
+                   "onstart": f"touch /root/.no_auto_tmux; mkdir -p /root/.ssh && echo {shlex.quote(pub)} >> /root/.ssh/authorized_keys; {totmann(totmann_s)}"}  # fmt: skip
         if o.get("gebot"):  # nur in der Gebots-Suche gesetzt; ohne `price` gilt der Festpreis (bis 21.12.2026 ging das Gebot nie mit)
             anfrage["price"] = o["gebot"]
         r = api("PUT", f"/asks/{o['id']}/", anfrage)
@@ -206,6 +261,10 @@ class Rechner:
 
     def wecken(self) -> None:
         api("PUT", f"/instances/{self.id}/", {"state": "running"})
+
+    def herzschlag(self) -> bool:
+        """Lebenszeichen für den Totmannschalter auf dem Rechner (`totmann`); ohne es gibt er sich nach `TOTMANN_S` selbst ab."""
+        return bool(self.host) and self.ssh(f"touch {HERZ}", 20, still=True).returncode == 0
 
     def abgeben(self) -> None:
         for versuch in range(5):
