@@ -314,3 +314,20 @@ def test_hausmeister_sendet_herzschlag_nur_an_laufende_mit_adresse(miete):
 
 def test_fremdes_programm_unter_alter_nummer_ist_kein_hausmeister():
     assert not pool._ist_hausmeister(os.getpid()) and not pool._ist_hausmeister(99999999)
+
+
+def test_auftrag_uebersteht_abriss_ohne_die_ausgabe_zu_verlieren(monkeypatch, tmp_path):
+    """31.12.2026 (YouTube, zwei Feinprüfungen): Die Verbindung riss während der Arbeit, der Rechner rechnete zu Ende, aber die letzte
+    Ausgabezeile ging in die tote Leitung, das Programm endete deshalb mit Fehler und der fertige, bezahlte Auftrag galt als gescheitert."""
+    s = tmp_path / "ssh.sh"  # der erste lange Befehl verliert sofort seine Leitung (Ausgabe geschlossen), danach steht sie wieder
+    s.write_text(f'if [ ! -f {tmp_path}/riss ]; then touch {tmp_path}/riss; sh -c "$1" | head -c 0; exit 255; fi; sh -c "$1"')
+    r = Rechner(62, "r", 0.1, 8, 16000)
+    monkeypatch.setattr(r, "_cmd", lambda: ["sh", str(s)])
+    monkeypatch.setattr(vast.time, "sleep", lambda t: None)
+    arbeit = f"python3 -c \"import time; time.sleep(0.4); open('{tmp_path}/ergebnis', 'w').write('da'); print('fertig: 3 Bögen', flush=True)\""
+    res = r.auftrag(arbeit, str(tmp_path / "ende"), 60)
+    assert (tmp_path / "ergebnis").read_text() == "da"
+    assert res.returncode == 0 and b"fertig: 3 B" in res.stdout
+    assert not [p.name for p in tmp_path.iterdir() if p.name.startswith("ende")]  # Marke und Ausgabe aufgeräumt
+    fehl = r.auftrag("echo kaputt >&2; exit 3", str(tmp_path / "ende"), 60)
+    assert fehl.returncode == 3 and b"kaputt" in fehl.stdout + fehl.stderr

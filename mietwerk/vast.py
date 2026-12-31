@@ -302,17 +302,22 @@ class Rechner:
 
     def auftrag(self, befehl: str, marke: str, zeit: int) -> subprocess.CompletedProcess:
         """Langer Befehl, der am Ende seinen Code in die Datei `marke` schreibt. Reißt die Verbindung, rechnet der Rechner weiter: neu
-        verbinden und auf die Marke warten, statt das bezahlte Ergebnis zu verwerfen (und den Platz doppelt zu belegen)."""
+        verbinden und auf die Marke warten, statt das bezahlte Ergebnis zu verwerfen (und den Platz doppelt zu belegen).
+        Die Ausgabe des Befehls geht auf dem Rechner in eine Datei und kommt erst am Ende zurück (stdout und stderr zusammen): Hinge sie an
+        der Leitung, schriebe der Befehl nach einem Abriss ins Leere und endete deshalb mit Fehler, obwohl alles fertig ist (31.12.2026,
+        YouTube: zwei Feinprüfungen fertig gerechnet und als gescheitert gemeldet, Code 120, leere Meldung)."""
         # je Auftrag eine eigene Marke: eine liegen gebliebene vom vorigen Paket dieses Platzes darf nie für dieses gelten
         m, ende = shlex.quote(f"{marke}_{uuid.uuid4().hex[:10]}"), time.time() + zeit
-        res = self.ssh(f"rm -f {m}; touch {m}.an; ( {befehl} ); c=$?; echo $c > {m}; exit $c", zeit)
+        start = f"rm -f {m}; touch {m}.an; ( {befehl} ) > {m}.aus 2>&1 < /dev/null; c=$?; echo $c > {m}; cat {m}.aus; exit $c"
+        res = self.ssh(start, zeit)
         fehl = 0
         while res.returncode == 255 and time.time() < ende and fehl <= len(ABRISS_PAUSEN_S):
             time.sleep(ABRISS_PAUSEN_S[min(fehl, len(ABRISS_PAUSEN_S) - 1)])
             # 97 = nie angekommen, 98 = rechnet noch
-            s = self.ssh(f"for i in $(seq 1 20); do [ -f {m} ] && exit $(cat {m}); [ -f {m}.an ] || exit 97; sleep 2; done; exit 98", 90, still=True)
+            s = self.ssh(f"for i in $(seq 1 20); do [ -f {m} ] && {{ cat {m}.aus; exit $(cat {m}); }}; [ -f {m}.an ] || exit 97; sleep 2; done; exit 98",
+                         90, still=True)  # fmt: skip
             if s.returncode == 97:
-                res = self.ssh(f"rm -f {m}; touch {m}.an; ( {befehl} ); c=$?; echo $c > {m}; exit $c", max(1, int(ende - time.time())))
+                res = self.ssh(start, max(1, int(ende - time.time())))
                 fehl += 1
             elif s.returncode == 255:
                 fehl += 1
@@ -321,7 +326,7 @@ class Rechner:
             else:
                 fehl = 0
         if res.returncode != 255:
-            self.ssh(f"rm -f {m} {m}.an", 30, still=True)
+            self.ssh(f"rm -f {m} {m}.an {m}.aus", 30, still=True)
         return res
 
     def hoch(self, dateien: dict[str, Path | bytes], zeit: int = 1800) -> None:
